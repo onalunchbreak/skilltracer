@@ -14,7 +14,6 @@ function safeSendMessage(message) {
   }
 }
 
-// Helper to generate a unique CSS selector climbing up to body
 function getCssSelector(el) {
   if (!(el instanceof Element)) return '';
   let path = [];
@@ -23,22 +22,41 @@ function getCssSelector(el) {
     if (current.tagName === 'BODY' || current.tagName === 'HTML') {
       break;
     }
-    let selector = current.nodeName.toLowerCase();
-    if (current.id) {
-      selector += '#' + current.id;
-    } else {
-      if (current.className) {
-        const classes = Array.from(current.classList)
-          .filter(c => c.trim() !== '')
-          .join('.');
-        if (classes) selector += '.' + classes;
-      }
-      let sib = current, nth = 1;
-      while (sib = sib.previousElementSibling) {
-        if (sib.nodeName.toLowerCase() === current.nodeName.toLowerCase()) nth++;
-      }
-      if (nth > 1) selector += `:nth-of-type(${nth})`;
+    
+    // Stop at the first element with a valid CSS-compatible ID
+    if (current.id && !/^[0-9]/.test(current.id) && !current.id.includes(' ')) {
+      path.unshift('#' + current.id);
+      break;
     }
+    
+    let selector = current.nodeName.toLowerCase();
+    if (current.className) {
+      const classes = Array.from(current.classList)
+        .filter(c => {
+          const name = c.toLowerCase();
+          return c.trim() !== '' && 
+                 !name.startsWith('ng-') && 
+                 !name.startsWith('v-') && 
+                 !name.includes('invalid') && 
+                 !name.includes('valid') && 
+                 !name.includes('dirty') && 
+                 !name.includes('pristine') && 
+                 !name.includes('touched') && 
+                 !name.includes('active') && 
+                 !name.includes('focus') && 
+                 !name.includes('error') && 
+                 !name.includes('success');
+        })
+        .join('.');
+      if (classes) selector += '.' + classes;
+    }
+    
+    let sib = current, nth = 1;
+    while (sib = sib.previousElementSibling) {
+      if (sib.nodeName.toLowerCase() === current.nodeName.toLowerCase()) nth++;
+    }
+    if (nth > 1) selector += `:nth-of-type(${nth})`;
+    
     path.unshift(selector);
     current = current.parentElement;
   }

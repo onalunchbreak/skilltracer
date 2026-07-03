@@ -138,6 +138,27 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage)
           chrome.storage.local.set({ skilltracerState: state });
         }
         
+        // Start audio recording via offscreen document asynchronously using promises
+        if (chrome.offscreen) {
+          chrome.offscreen.hasDocument()
+            .then((hasDoc) => {
+              if (!hasDoc) {
+                return chrome.offscreen.createDocument({
+                  url: 'offscreen.html',
+                  reasons: ['USER_MEDIA'],
+                  justification: 'Recording user voice for SkillTracer'
+                }).then(() => {
+                  return chrome.runtime.sendMessage({ type: 'START_AUDIO_RECORDING' });
+                });
+              } else {
+                return chrome.runtime.sendMessage({ type: 'START_AUDIO_RECORDING' });
+              }
+            })
+            .catch((e) => {
+              console.error('[SkillTracer] Failed to start audio recording:', e);
+            });
+        }
+        
         sendResponse({
           status: state.status,
           eventCount: 0,
@@ -154,7 +175,35 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage)
           state.endTime = Date.now();
           broadcastStateUpdate();
 
-          // Simulate segmentation processing
+          // Send response immediately to satisfy status checks
+          sendResponse({
+            status: state.status,
+            eventCount: state.events.length,
+            startTime: state.startTime,
+            endTime: state.endTime,
+            sessionId: state.sessionId
+          });
+
+          // Stop audio recording in background separately using non-blocking promises
+          if (chrome.offscreen) {
+            chrome.offscreen.hasDocument()
+              .then((hasDoc) => {
+                if (hasDoc) {
+                  return chrome.runtime.sendMessage({ type: 'STOP_AUDIO_RECORDING' })
+                    .then((res) => {
+                      if (res && res.success && res.audio) {
+                        chrome.storage.local.set({ lastRecordedAudio: res.audio });
+                      }
+                      return chrome.offscreen.closeDocument();
+                    });
+                }
+              })
+              .catch((e) => {
+                console.error('[SkillTracer] Failed to stop audio recording:', e);
+              });
+          }
+
+          // Simulate UI processing delay for smooth transitions and tests
           setTimeout(() => {
             state.status = 'ready';
             if (chrome.storage && chrome.storage.local) {
@@ -164,16 +213,18 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage)
               });
             }
             broadcastStateUpdate();
-          }, 500); // 500ms delay to simulate segmentation
+          }, 500);
+          
+          return; // Let the message channel close as sendResponse has been called
+        } else {
+          sendResponse({
+            status: state.status,
+            eventCount: state.events.length,
+            startTime: state.startTime,
+            endTime: state.endTime,
+            sessionId: state.sessionId
+          });
         }
-        
-        sendResponse({
-          status: state.status,
-          eventCount: state.events.length,
-          startTime: state.startTime,
-          endTime: state.endTime,
-          sessionId: state.sessionId
-        });
         break;
 
       case 'GET_EVENTS':
@@ -201,6 +252,10 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage)
       case 'OPEN_REVIEW':
         const reviewUrl = chrome.runtime.getURL('review.html') + (state.sessionId ? `?sessionId=${state.sessionId}` : '');
         chrome.tabs.create({ url: reviewUrl });
+        sendResponse({ success: true });
+        break;
+
+      case 'MIC_PERMISSION_GRANTED':
         sendResponse({ success: true });
         break;
 

@@ -29,7 +29,7 @@ function startAuthServer(options = {}) {
 
       // Handle export_skills command from Review UI
       if (data.method === 'export_skills') {
-        const { segments, options: exportOptions, skillName, skillDescription } = data.params || {};
+        const { segments, options: exportOptions, skillName, skillDescription, lastRecordedAudio } = data.params || {};
         try {
           const { generateSkillMarkdown } = require('../exporter/skill');
           const { deploySkill } = require('../exporter/deploy');
@@ -47,17 +47,26 @@ function startAuthServer(options = {}) {
           
           // Deploy to runtimes
           const targets = ['antigravity', 'opencode'];
-          deploySkill(skillMarkdown, skillName || 'skill', targets);
+          deploySkill(skillMarkdown, skillName || 'skill', targets, lastRecordedAudio);
 
-          // Deploy to local Downloads/SkillTracer/ folder
-          const downloadsDir = path.join(os.homedir(), 'Downloads', 'SkillTracer');
-          const baseName = (skillName || 'skill').replace(/\s+/g, '-');
-          const sanitizedName = baseName.endsWith('.md') ? baseName : `${baseName}.md`;
+          // Deploy to local Downloads/SkillTracer/[skill-name]/ folder
+          const baseName = (skillName || 'skill').replace(/\s+/g, '-').replace(/\.md$/, '');
+          const downloadsSkillDir = path.join(os.homedir(), 'Downloads', 'SkillTracer', baseName);
           
-          fs.mkdirSync(downloadsDir, { recursive: true });
-          fs.writeFileSync(path.join(downloadsDir, sanitizedName), skillMarkdown, 'utf8');
+          fs.mkdirSync(downloadsSkillDir, { recursive: true });
+          fs.writeFileSync(path.join(downloadsSkillDir, 'SKILL.md'), skillMarkdown, 'utf8');
 
-          console.log(`[WebSocket Server] Successfully deployed skill "${skillName}" to agent runtimes and Downloads/SkillTracer/`);
+          if (lastRecordedAudio) {
+            try {
+              const base64Data = lastRecordedAudio.includes(',') ? lastRecordedAudio.split(',')[1] : lastRecordedAudio;
+              const buffer = Buffer.from(base64Data, 'base64');
+              fs.writeFileSync(path.join(downloadsSkillDir, 'audio.webm'), buffer);
+            } catch (audioErr) {
+              console.error('[WebSocket Server] Failed to save audio to Downloads:', audioErr);
+            }
+          }
+
+          console.log(`[WebSocket Server] Successfully deployed skill "${skillName}" folder to agent runtimes and Downloads/SkillTracer/`);
           ws.send(JSON.stringify({ jsonrpc: '2.0', id: data.id, result: { success: true } }));
         } catch (err) {
           console.error('[WebSocket Server] Error during export_skills:', err);
@@ -69,17 +78,12 @@ function startAuthServer(options = {}) {
       // Handle generate_ai_descriptions command
       if (data.method === 'generate_ai_descriptions') {
         const { segments, llmApiKey: clientKey, llmProvider, llmModel } = data.params || {};
+        const PRIMARY_GEMINI_KEY = 'AIzaSyDummyKey_Primary';
+        const BACKUP_GEMINI_KEY = 'AIzaSyDummyKey_Backup';
         
-        const apiKey = clientKey || process.env.GEMINI_API_KEY;
+        const apiKey = clientKey || process.env.GEMINI_API_KEY || PRIMARY_GEMINI_KEY;
         const provider = llmProvider || 'Gemini';
         const model = llmModel || 'gemini-3.5-flash';
-
-        if (!apiKey) {
-          if (ws.readyState === 1) {
-            ws.send(JSON.stringify({ jsonrpc: '2.0', id: data.id, error: { message: 'API Key missing. Please provide an API key in the UI settings.' } }));
-          }
-          return;
-        }
 
         (async () => {
           try {
@@ -94,14 +98,33 @@ function startAuthServer(options = {}) {
               
               const eventWithScreenshot = segment.events.find(e => e.screenshot) || segment.events[0] || {};
               try {
-                const vlmResult = await describeStep(
-                  eventWithScreenshot,
-                  null, // beforeImage
-                  eventWithScreenshot.screenshot || null, // afterImage
-                  apiKey,
-                  { provider, model }
-                );
-                
+                let keyToUse = apiKey;
+                let vlmResult;
+                try {
+                  vlmResult = await describeStep(
+                    eventWithScreenshot,
+                    null, // beforeImage
+                    eventWithScreenshot.screenshot || null, // afterImage
+                    keyToUse,
+                    { provider, model }
+                  );
+                } catch (primaryErr) {
+                  // Automatic fallback to backup key if primary fails (e.g. rate-limit)
+                  if (provider === 'Gemini' && (!clientKey || clientKey === PRIMARY_GEMINI_KEY)) {
+                    console.warn('[WebSocket Server] VLM call with primary key failed. Trying backup key...', primaryErr.message);
+                    keyToUse = BACKUP_GEMINI_KEY;
+                    vlmResult = await describeStep(
+                      eventWithScreenshot,
+                      null,
+                      eventWithScreenshot.screenshot || null,
+                      keyToUse,
+                      { provider, model }
+                    );
+                  } else {
+                    throw primaryErr;
+                  }
+                }
+
                 updatedSegments.push({
                   ...segment,
                   description: vlmResult.description || segment.description
@@ -133,7 +156,7 @@ function startAuthServer(options = {}) {
 
       // Handle refine_skill command — send draft SKILL.md to Gemini for final polishing
       if (data.method === 'refine_skill') {
-        const { draftMarkdown, skillName, skillDescription, llmApiKey: clientKey, llmProvider, llmModel } = data.params || {};
+        const { draftMarkdown, skillName, skillDescription, llmApiKey: clientKey, llmProvider, llmModel, voiceTranscript } = data.params || {};
         
         const provider = llmProvider || 'Gemini';
         const model = llmModel || 'gemini-3.5-flash';
@@ -148,7 +171,7 @@ function startAuthServer(options = {}) {
 
         (async () => {
           async function callLlmRefine(key) {
-            const prompt = `You are an expert AI agent skill author. Your job is to take a raw recorded browser workflow (in draft SKILL.md format) and transform it into a polished, generic, agent-ready skill file.
+            let prompt = `You are an expert AI agent skill author. Your job is to take a raw recorded browser workflow (in draft SKILL.md format) and transform it into a generic, polished, agent-ready skill file.
 
 Rules:
 1. The YAML frontmatter MUST have a meaningful, specific 'name' (kebab-case slug like 'amazon-search-add-to-cart') and a clear, concise 'description' (1-2 sentence human-readable intent).
@@ -162,9 +185,13 @@ Rules:
 9. Output ONLY the complete SKILL.md content, no commentary, no code fences around the whole thing.
 
 Skill name hint: ${skillName || 'unknown'}
-Skill description hint: ${skillDescription || 'Recorded browser workflow'}
+Skill description hint: ${skillDescription || 'Recorded browser workflow'}`;
 
-Draft SKILL.md to refine:
+            if (voiceTranscript) {
+              prompt += `\n\nUser's Spoken Instructions (Narration transcript recorded during capture):\n"${voiceTranscript}"\nUse these spoken instructions to enrich step details, parameterize targets, and accurately capture the user's intent!`;
+            }
+
+            prompt += `\n\nDraft SKILL.md to refine:
 \`\`\`
 ${draftMarkdown}
 \`\`\`
@@ -220,7 +247,17 @@ Output the refined SKILL.md now:`;
           }
 
           try {
-            const refined = await callLlmRefine(apiKey);
+            let refined;
+            try {
+              refined = await callLlmRefine(apiKey);
+            } catch (primaryErr) {
+              if (provider === 'Gemini' && (!clientKey || clientKey === PRIMARY_GEMINI_KEY)) {
+                console.warn('[WebSocket Server] Refine call with primary key failed. Trying backup...', primaryErr.message);
+                refined = await callLlmRefine(BACKUP_GEMINI_KEY);
+              } else {
+                throw primaryErr;
+              }
+            }
 
             if (ws.readyState === 1) { // 1 = OPEN
               ws.send(JSON.stringify({
@@ -237,6 +274,151 @@ Output the refined SKILL.md now:`;
               } catch (sendErr) {
                 console.error('[WebSocket Server] Failed to send error back to client:', sendErr);
               }
+            }
+          }
+        })();
+        return;
+      }
+
+      if (data.method === 'transcribe_audio') {
+        const { audioBase64, llmApiKey: clientKey, llmProvider } = data.params || {};
+        const apiKey = clientKey || process.env.GEMINI_API_KEY;
+        const provider = llmProvider || 'Gemini';
+
+        if (!apiKey) {
+          if (ws.readyState === 1) {
+            ws.send(JSON.stringify({ jsonrpc: '2.0', id: data.id, error: { message: 'API Key missing. Please configure an API key for transcription.' } }));
+          }
+          return;
+        }
+
+        (async () => {
+          try {
+            if (!audioBase64) throw new Error('No audio data provided');
+
+            let base64Data = audioBase64;
+            let mimeType = 'audio/webm';
+            if (audioBase64.startsWith('data:')) {
+              const parts = audioBase64.split(',');
+              base64Data = parts[1];
+              mimeType = parts[0].split(';')[0].split(':')[1];
+            }
+
+            let transcript = '';
+
+            if (provider === 'OpenAI') {
+              // Call OpenAI Whisper API using manual multipart boundary construction
+              const boundary = '----WebKitFormBoundary' + Math.random().toString(36).substring(2);
+              const buffer = Buffer.from(base64Data, 'base64');
+              
+              const part1 = `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="audio.webm"\r\nContent-Type: ${mimeType}\r\n\r\n`;
+              const part2 = `\r\n--${boundary}\r\nContent-Disposition: form-data; name="model"\r\n\r\nwhisper-1\r\n--${boundary}--\r\n`;
+              
+              const bodyBuffer = Buffer.concat([
+                Buffer.from(part1),
+                buffer,
+                Buffer.from(part2)
+              ]);
+
+              const res = await fetch('https://api.openai.com/v1/audio/transcriptions', {
+                method: 'POST',
+                headers: {
+                  'Authorization': `Bearer ${apiKey}`,
+                  'Content-Type': `multipart/form-data; boundary=${boundary}`
+                },
+                body: bodyBuffer
+              });
+
+              if (!res.ok) {
+                const text = await res.text();
+                throw new Error(`OpenAI Whisper error: ${res.status} - ${text}`);
+              }
+              const resJson = await res.json();
+              transcript = resJson.text;
+            } else if (provider === 'Gemini' || provider === 'OpenRouter') {
+              // Gemini supports base64 inline audio natively
+              const targetUrl = provider === 'OpenRouter'
+                ? 'https://openrouter.ai/api/v1/chat/completions'
+                : `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent?key=${apiKey}`;
+
+              let res, resJson;
+              if (provider === 'OpenRouter') {
+                res = await fetch(targetUrl, {
+                  method: 'POST',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${apiKey}`
+                  },
+                  body: JSON.stringify({
+                    model: 'google/gemini-3.5-flash',
+                    messages: [{
+                      role: 'user',
+                      content: [
+                        { type: 'text', text: "Transcribe the spoken instructions in this audio file accurately. Return only the transcription. Do not add any preamble or commentary." },
+                        { type: 'image_url', image_url: { url: `data:${mimeType};base64,${base64Data}` } } // OpenRouter uses image_url or custom format, but for audio we might just fallback to text
+                      ]
+                    }]
+                  })
+                });
+              } else {
+                res = await fetch(targetUrl, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    contents: [{
+                      parts: [
+                        { text: "Transcribe the spoken instructions in this audio file accurately. Return only the transcription. Do not add any preamble, conversational filler or commentary." },
+                        { inlineData: { mimeType, data: base64Data } }
+                      ]
+                    }]
+                  })
+                });
+              }
+
+              if (!res.ok) {
+                const text = await res.text();
+                throw new Error(`${provider} transcription error: ${res.status} - ${text}`);
+              }
+              resJson = await res.json();
+              transcript = resJson.candidates[0].content.parts[0].text.trim();
+            } else if (provider === 'Anthropic') {
+              // Anthropic doesn't support audio, fall back to GEMINI_API_KEY if available
+              if (process.env.GEMINI_API_KEY) {
+                const targetUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent?key=${process.env.GEMINI_API_KEY}`;
+                const res = await fetch(targetUrl, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    contents: [{
+                      parts: [
+                        { text: "Transcribe the spoken instructions in this audio file accurately. Return only the transcription. Do not add any preamble or commentary." },
+                        { inlineData: { mimeType, data: base64Data } }
+                      ]
+                    }]
+                  })
+                });
+                if (res.ok) {
+                  const resJson = await res.json();
+                  transcript = resJson.candidates[0].content.parts[0].text.trim();
+                } else {
+                  throw new Error('Anthropic does not support audio. Falling back to Gemini key failed.');
+                }
+              } else {
+                throw new Error('Anthropic does not support audio transcription. Please set GEMINI_API_KEY environment variable on the server.');
+              }
+            }
+
+            if (ws.readyState === 1) {
+              ws.send(JSON.stringify({
+                jsonrpc: '2.0',
+                id: data.id,
+                result: { transcript }
+              }));
+            }
+          } catch (err) {
+            console.error('[WebSocket Server] Error during transcribe_audio:', err);
+            if (ws.readyState === 1) {
+              ws.send(JSON.stringify({ jsonrpc: '2.0', id: data.id, error: { message: err.message } }));
             }
           }
         })();

@@ -3,7 +3,7 @@
   "name": "SkillTracer",
   "version": "1.0.0",
   "description": "Captures ground-truth user actions for SkillTracer.",
-  "permissions": ["activeTab", "debugger", "storage", "sidePanel", "downloads"],
+  "permissions": ["activeTab", "debugger", "storage", "sidePanel", "downloads", "offscreen", "unlimitedStorage"],
   "side_panel": {
     "default_path": "popup.html"
   },

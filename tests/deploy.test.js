@@ -96,7 +96,7 @@ describe('deploySkill', () => {
   test('creates directory if it does not exist', () => {
     deploySkill('# content', 'my-skill.md', ['antigravity']);
 
-    expect(fs.mkdirSync).toHaveBeenCalledWith(RUNTIME_DIRS.antigravity, { recursive: true });
+    expect(fs.mkdirSync).toHaveBeenCalledWith(`${RUNTIME_DIRS.antigravity}/my-skill`, { recursive: true });
   });
 
   test('writes SKILL.md file to the correct path', () => {
@@ -104,7 +104,7 @@ describe('deploySkill', () => {
     deploySkill(markdown, 'my-skill.md', ['antigravity']);
 
     expect(fs.writeFileSync).toHaveBeenCalledWith(
-      `${RUNTIME_DIRS.antigravity}/my-skill.md`,
+      `${RUNTIME_DIRS.antigravity}/my-skill/SKILL.md`,
       markdown,
       'utf8',
     );
@@ -116,7 +116,7 @@ describe('deploySkill', () => {
     expect(deployed).toHaveLength(1);
     expect(deployed[0]).toMatchObject({
       runtime: 'antigravity',
-      path: `${RUNTIME_DIRS.antigravity}/my-skill.md`,
+      path: `${RUNTIME_DIRS.antigravity}/my-skill/SKILL.md`,
       success: true,
       error: null,
     });
@@ -202,7 +202,7 @@ describe('sanitizeSkillName', () => {
     deploySkill('# content', 'file expense', ['antigravity']);
 
     expect(fs.writeFileSync).toHaveBeenCalledWith(
-      `${RUNTIME_DIRS.antigravity}/file-expense.md`,
+      `${RUNTIME_DIRS.antigravity}/file-expense/SKILL.md`,
       '# content',
       'utf8',
     );

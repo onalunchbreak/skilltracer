@@ -153,36 +153,50 @@ function checkState() {
 
 document.getElementById('record-btn').addEventListener('click', () => {
   if (currentStatus === 'idle' || currentStatus === 'ready') {
-    const countdownOverlay = document.getElementById('countdown-overlay');
-    const countdownNum = document.getElementById('countdown-number');
-    
-    if (countdownOverlay && countdownNum) {
-      // Start 3-second countdown
-      let count = 3;
-      countdownNum.textContent = count;
-      countdownOverlay.classList.add('active');
+    function startCountdownAndRecording() {
+      const countdownOverlay = document.getElementById('countdown-overlay');
+      const countdownNum = document.getElementById('countdown-number');
       
-      const interval = setInterval(() => {
-        count--;
-        if (count > 0) {
-          // Force a tiny reflow trick to restart CSS animation per number
-          countdownNum.style.animation = 'none';
-          countdownNum.offsetHeight; /* trigger reflow */
-          countdownNum.style.animation = null; 
-          countdownNum.textContent = count;
+      if (countdownOverlay && countdownNum) {
+        // Start 3-second countdown
+        let count = 3;
+        countdownNum.textContent = count;
+        countdownOverlay.classList.add('active');
+        
+        const interval = setInterval(() => {
+          count--;
+          if (count > 0) {
+            // Force a tiny reflow trick to restart CSS animation per number
+            countdownNum.style.animation = 'none';
+            countdownNum.offsetHeight; /* trigger reflow */
+            countdownNum.style.animation = null; 
+            countdownNum.textContent = count;
+          } else {
+            clearInterval(interval);
+            countdownOverlay.classList.remove('active');
+            safeSendMessage({ type: 'START_RECORDING' }, (response, err) => {
+              if (!err && response) updateUI(response);
+            });
+          }
+        }, 1000);
+      } else {
+        // Fallback
+        safeSendMessage({ type: 'START_RECORDING' }, (response, err) => {
+          if (!err && response) updateUI(response);
+        });
+      }
+    }
+
+    if (chrome.storage && chrome.storage.local) {
+      chrome.storage.local.get(['micPermissionGranted'], (result) => {
+        if (result.micPermissionGranted) {
+          startCountdownAndRecording();
         } else {
-          clearInterval(interval);
-          countdownOverlay.classList.remove('active');
-          safeSendMessage({ type: 'START_RECORDING' }, (response, err) => {
-            if (!err && response) updateUI(response);
-          });
+          chrome.tabs.create({ url: chrome.runtime.getURL('permission.html') });
         }
-      }, 1000);
-    } else {
-      // Fallback
-      safeSendMessage({ type: 'START_RECORDING' }, (response, err) => {
-        if (!err && response) updateUI(response);
       });
+    } else {
+      chrome.tabs.create({ url: chrome.runtime.getURL('permission.html') });
     }
   } else if (currentStatus === 'recording') {
     safeSendMessage({ type: 'STOP_RECORDING' }, (response, err) => {

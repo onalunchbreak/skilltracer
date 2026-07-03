@@ -25,7 +25,9 @@ global.chrome = {
       let sendResponseCalled = false;
       const sendResponse = (response) => {
         sendResponseCalled = true;
-        if (callback) callback(response);
+        if (callback) {
+          Promise.resolve().then(() => callback(response));
+        }
       };
       
       mockOnMessageListeners.forEach((listener) => {
@@ -52,6 +54,7 @@ describe('SkillTracer Popup & Background Bridge State Machine', () => {
     localState = {};
     jest.clearAllMocks();
     jest.resetModules();
+    jest.useFakeTimers();
     
     // Load background script to register listeners
     require('../src/extension/background.js');
@@ -112,8 +115,6 @@ describe('SkillTracer Popup & Background Bridge State Machine', () => {
   });
 
   test('STOP_RECORDING transitions state to processing then ready', (done) => {
-    jest.useFakeTimers();
-
     chrome.runtime.sendMessage({ type: 'START_RECORDING' }, () => {
       chrome.runtime.sendMessage({ type: 'STOP_RECORDING' }, (stopResponse) => {
         expect(stopResponse.status).toBe('processing');
@@ -123,7 +124,6 @@ describe('SkillTracer Popup & Background Bridge State Machine', () => {
 
         chrome.runtime.sendMessage({ type: 'GET_STATE' }, (getStateRes) => {
           expect(getStateRes.status).toBe('ready');
-          jest.useRealTimers();
           done();
         });
       });

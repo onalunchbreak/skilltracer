@@ -1,3 +1,105 @@
+// Helper to construct a compliant ZIP file in memory (no external dependencies)
+function createZip(files) {
+  const crcTable = [];
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let j = 0; j < 8; j++) {
+      c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+    }
+    crcTable[i] = c;
+  }
+  function crc32(buf) {
+    let crc = 0 ^ -1;
+    for (let i = 0; i < buf.length; i++) {
+      crc = (crc >>> 8) ^ crcTable[(crc ^ buf[i]) & 0xFF];
+    }
+    return (crc ^ -1) >>> 0;
+  }
+
+  let offset = 0;
+  const localHeaders = [];
+  const centralHeaders = [];
+
+  for (const file of files) {
+    const filenameBuf = new TextEncoder().encode(file.name);
+    const dataBuf = file.data;
+    const crc = crc32(dataBuf);
+
+    const localHeader = new Uint8Array(30 + filenameBuf.length + dataBuf.length);
+    const view = new DataView(localHeader.buffer);
+
+    view.setUint32(0, 0x04034b50, true);
+    view.setUint16(4, 10, true);
+    view.setUint16(6, 0, true);
+    view.setUint16(8, 0, true);
+    view.setUint16(10, 0x5400, true);
+    view.setUint16(12, 0x5c00, true);
+    view.setUint32(14, crc, true);
+    view.setUint32(18, dataBuf.length, true);
+    view.setUint32(22, dataBuf.length, true);
+    view.setUint16(26, filenameBuf.length, true);
+    view.setUint16(28, 0, true);
+    localHeader.set(filenameBuf, 30);
+    localHeader.set(dataBuf, 30 + filenameBuf.length);
+
+    localHeaders.push(localHeader);
+
+    const centralHeader = new Uint8Array(46 + filenameBuf.length);
+    const cView = new DataView(centralHeader.buffer);
+
+    cView.setUint32(0, 0x02014b50, true);
+    cView.setUint16(4, 20, true);
+    cView.setUint16(6, 10, true);
+    cView.setUint16(8, 0, true);
+    cView.setUint16(10, 0, true);
+    cView.setUint16(12, 0x5400, true);
+    cView.setUint16(14, 0x5c00, true);
+    cView.setUint32(16, crc, true);
+    cView.setUint32(20, dataBuf.length, true);
+    cView.setUint32(24, dataBuf.length, true);
+    cView.setUint16(28, filenameBuf.length, true);
+    cView.setUint16(30, 0, true);
+    cView.setUint16(32, 0, true);
+    cView.setUint16(34, 0, true);
+    cView.setUint16(36, 0, true);
+    cView.setUint32(38, 0, true);
+    cView.setUint32(42, offset, true);
+    centralHeader.set(filenameBuf, 46);
+
+    centralHeaders.push(centralHeader);
+    offset += localHeader.length;
+  }
+
+  let centralDirSize = 0;
+  for (const ch of centralHeaders) centralDirSize += ch.length;
+
+  const eocd = new Uint8Array(22);
+  const eView = new DataView(eocd.buffer);
+  eView.setUint32(0, 0x06054b50, true);
+  eView.setUint16(4, 0, true);
+  eView.setUint16(6, 0, true);
+  eView.setUint16(8, files.length, true);
+  eView.setUint16(10, files.length, true);
+  eView.setUint32(12, centralDirSize, true);
+  eView.setUint32(16, offset, true);
+  eView.setUint16(20, 0, true);
+
+  const totalLength = offset + centralDirSize + eocd.length;
+  const zip = new Uint8Array(totalLength);
+  let pos = 0;
+  for (const lh of localHeaders) {
+    zip.set(lh, pos);
+    pos += lh.length;
+  }
+  for (const ch of centralHeaders) {
+    zip.set(ch, pos);
+    pos += ch.length;
+  }
+  zip.set(eocd, pos);
+
+  return zip;
+}
+
 // Mock data to display if chrome storage is empty or not in extension environment
 const DEFAULT_MOCK_SEGMENTS = [
   {
@@ -130,17 +232,17 @@ window.initReview = function() {
       if (!llmApiKeyInput || !llmModelSelect || !providerLabel) return;
       const key = llmApiKeyInput.value.trim();
       let provider = 'Gemini';
-      let models = ['gemini-2.5-flash', 'gemini-1.5-pro'];
+      let models = ['gemini-3.5-flash', 'gemini-3.1-pro', 'gemini-2.5-flash'];
 
       if (key.startsWith('sk-ant-')) {
         provider = 'Anthropic';
-        models = ['claude-3-5-sonnet-20240620', 'claude-3-haiku-20240307'];
+        models = ['claude-sonnet-5', 'claude-haiku-4.5', 'claude-fable-5'];
       } else if (key.startsWith('sk-or-')) {
         provider = 'OpenRouter';
-        models = ['google/gemini-2.5-flash', 'anthropic/claude-3.5-sonnet', 'meta-llama/llama-3.1-8b-instruct'];
+        models = ['google/gemini-3.5-flash', 'anthropic/claude-sonnet-5', 'openai/gpt-5.5-pro', 'meta-llama/llama-3.3-70b-instruct'];
       } else if (key.startsWith('sk-')) {
         provider = 'OpenAI';
-        models = ['gpt-4o-mini', 'gpt-4o'];
+        models = ['gpt-5.5-pro', 'gpt-5.4-mini', 'gpt-4o'];
       }
 
       providerLabel.textContent = `${provider} API Key:`;
@@ -926,12 +1028,24 @@ window.exportSkills = function() {
 
   // Function to trigger the actual file download
   function downloadSkillMarkdown(markdown) {
-    if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
-      const blob = new Blob([markdown], { type: 'text/markdown' });
-      const url = URL.createObjectURL(blob);
-      let baseName = skillName.replace(/\s+/g, '-').replace(/[^a-zA-Z0-9\-_]/g, '');
-      if (!baseName) baseName = 'unnamed-skill';
-      const filename = `${baseName}/SKILL.md`;
+    let extractedName = skillName;
+    const nameMatch = markdown.match(/^\s*name:\s*(.+)$/m);
+    if (nameMatch && nameMatch[1]) {
+      extractedName = nameMatch[1].replace(/['"]/g, '').trim();
+    }
+
+    let baseName = extractedName.replace(/\s+/g, '-').replace(/[^a-zA-Z0-9\-_]/g, '');
+    if (!baseName) baseName = 'unnamed-skill';
+
+    const files = [
+      { name: `${baseName}/SKILL.md`, data: new TextEncoder().encode(markdown) }
+    ];
+
+    try {
+      const zipData = createZip(files);
+      const zipBlob = new Blob([zipData], { type: 'application/zip' });
+      const url = URL.createObjectURL(zipBlob);
+      const filename = `${baseName}.zip`;
 
       if (typeof chrome !== 'undefined' && chrome.downloads && chrome.downloads.download) {
         chrome.downloads.download({
@@ -952,7 +1066,8 @@ window.exportSkills = function() {
         URL.revokeObjectURL(url);
         window.showExportSuccessBanner();
       }
-    } else {
+    } catch (zipErr) {
+      console.error('[SkillTracer] Failed to create or download ZIP:', zipErr);
       window.showExportSuccessBanner();
     }
   }
@@ -967,6 +1082,17 @@ window.exportSkills = function() {
       return;
     }
     if (titleEl) titleEl.textContent = title || '✨ Gemini-Refined SKILL.md Preview';
+    
+    // Show voice-refine-notice if voice narration transcript is available
+    const voiceNotice = document.getElementById('voice-refine-notice');
+    if (voiceNotice) {
+      if (window.reviewState.voiceTranscript) {
+        voiceNotice.style.display = 'flex';
+      } else {
+        voiceNotice.style.display = 'none';
+      }
+    }
+
     preview.value = markdown;
     modal.style.display = 'flex';
     // Close button
@@ -1027,7 +1153,7 @@ window.exportSkills = function() {
       window.wsClient.send(JSON.stringify({
         jsonrpc: '2.0',
         method: 'refine_skill',
-        params: { draftMarkdown: draft, skillName: name, skillDescription: desc, llmApiKey: apiKey, llmProvider: provider, llmModel: model },
+        params: { draftMarkdown: draft, skillName: name, skillDescription: desc, llmApiKey: apiKey, llmProvider: provider, llmModel: model, voiceTranscript: window.reviewState.voiceTranscript || '' },
         id: reqId
       }));
     } else {
@@ -1038,21 +1164,24 @@ window.exportSkills = function() {
 
   // Dispatch event to WS to also deploy via Node FS
   if (window.wsClient && window.wsClient.readyState === 1) {
-    window.wsClient.send(JSON.stringify({
-      jsonrpc: '2.0',
-      id: Date.now(),
-      method: 'export_skills',
-      params: {
-        segments: confirmedSegments,
-        skillName: skillName,
-        skillDescription: skillDescription,
-        options: {
+    chrome.storage.local.get(['lastRecordedAudio'], (result) => {
+      window.wsClient.send(JSON.stringify({
+        jsonrpc: '2.0',
+        id: Date.now(),
+        method: 'export_skills',
+        params: {
+          segments: confirmedSegments,
           skillName: skillName,
-          description: skillDescription,
-          browser_session: { mode: 'headful-preferred', requires_confirmation_gates: true }
+          skillDescription: skillDescription,
+          lastRecordedAudio: result.lastRecordedAudio || null,
+          options: {
+            skillName: skillName,
+            description: skillDescription,
+            browser_session: { mode: 'headful-preferred', requires_confirmation_gates: true }
+          }
         }
-      }
-    }));
+      }));
+    });
   }
 
   // Show loading in modal while we refine
@@ -1097,12 +1226,24 @@ window.exportSkills = function() {
 
 // Store the download function on window so WS response handler can access it
 window._downloadSkillMarkdown = function(markdown, skillName) {
-  if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
-    const blob = new Blob([markdown], { type: 'text/markdown' });
-    const url = URL.createObjectURL(blob);
-    let baseName = (skillName || 'skill').replace(/\s+/g, '-').replace(/[^a-zA-Z0-9\-_]/g, '');
-    if (!baseName) baseName = 'skill';
-    const filename = `${baseName}/SKILL.md`;
+  let extractedName = skillName || 'skill';
+  const nameMatch = markdown.match(/^\s*name:\s*(.+)$/m);
+  if (nameMatch && nameMatch[1]) {
+    extractedName = nameMatch[1].replace(/['"]/g, '').trim();
+  }
+
+  let baseName = extractedName.replace(/\s+/g, '-').replace(/[^a-zA-Z0-9\-_]/g, '');
+  if (!baseName) baseName = 'skill';
+
+  const files = [
+    { name: `${baseName}/SKILL.md`, data: new TextEncoder().encode(markdown) }
+  ];
+
+  try {
+    const zipData = createZip(files);
+    const zipBlob = new Blob([zipData], { type: 'application/zip' });
+    const url = URL.createObjectURL(zipBlob);
+    const filename = `${baseName}.zip`;
 
     if (typeof chrome !== 'undefined' && chrome.downloads && chrome.downloads.download) {
       chrome.downloads.download({
@@ -1121,6 +1262,8 @@ window._downloadSkillMarkdown = function(markdown, skillName) {
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
     }
+  } catch (zipErr) {
+    console.error('[SkillTracer] Failed to create or download ZIP:', zipErr);
   }
 };
 
@@ -1150,11 +1293,42 @@ window.initWebSocket = function(port) {
   port = port || 8080;
   // Only connect in browser context (not JSDOM)
   if (typeof WebSocket === 'undefined') return null;
-  const ws = new WebSocket('ws://localhost:' + port + '?role=client');
+  const ws = new WebSocket('ws://127.0.0.1:' + port + '?role=client');
   window.wsClient = ws;
   ws.onopen = function() {
     console.log('[SkillTracer] WS connected');
     
+    // Check if audio exists in storage and trigger transcription
+    if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+      chrome.storage.local.get(['lastRecordedAudio', 'llmApiKey'], (result) => {
+        if (result.lastRecordedAudio) {
+          const cardEl = document.getElementById("voice-transcript-card");
+          const statusEl = document.getElementById("voice-transcript-status");
+          const textEl = document.getElementById("voice-transcript-text");
+          if (cardEl) cardEl.style.display = "flex";
+          if (statusEl) statusEl.textContent = "Transcribing voice recording...";
+          if (textEl) textEl.textContent = "Processing audio...";
+          
+          const apiKey = result.llmApiKey || '';
+          let provider = 'Gemini';
+          if (apiKey.startsWith('sk-ant-')) provider = 'Anthropic';
+          else if (apiKey.startsWith('sk-or-')) provider = 'OpenRouter';
+          else if (apiKey.startsWith('sk-')) provider = 'OpenAI';
+
+          ws.send(JSON.stringify({
+            jsonrpc: '2.0',
+            method: 'transcribe_audio',
+            params: {
+              audioBase64: result.lastRecordedAudio,
+              llmApiKey: apiKey,
+              llmProvider: provider
+            },
+            id: Date.now()
+          }));
+        }
+      });
+    }
+
     // Automatically trigger AI description if segments are generic
     setTimeout(() => {
       const segments = window.reviewState.segments || [];
@@ -1175,6 +1349,17 @@ window.initWebSocket = function(port) {
       window.handleAuthRequest(data.params.auth_url, data.id, ws);
     } else if (data.method === 'request_confirmation') {
       window.handleConfirmationRequest(data.params.action, data.params.selector, data.id, ws);
+    } else if (data.result && data.result.transcript !== undefined) {
+      // Handle transcribe_audio response
+      const transcript = data.result.transcript;
+      window.reviewState.voiceTranscript = transcript;
+      
+      const statusEl = document.getElementById("voice-transcript-status");
+      const textEl = document.getElementById("voice-transcript-text");
+      if (statusEl) statusEl.textContent = "✓ Transcribed successfully!";
+      if (textEl) {
+        textEl.textContent = transcript || "(Spoken instructions were empty or silent)";
+      }
     } else if (data.result && data.result.refinedMarkdown) {
       // Handle refine_skill response — show refined skill in preview modal
       const refinedMarkdown = data.result.refinedMarkdown;

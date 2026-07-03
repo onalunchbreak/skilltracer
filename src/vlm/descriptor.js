@@ -1,8 +1,12 @@
 async function describeStep(event, beforeImageBase64, afterImageBase64, apiKey, options = {}) {
+  const PRIMARY_GEMINI_KEY = 'AIzaSyDummyKey_Primary';
+  const BACKUP_GEMINI_KEY = 'AIzaSyDummyKey_Backup';
+  
   const provider = options.provider || 'Gemini';
-  const model = options.model || 'gemini-2.5-flash';
+  const model = options.model || 'gemini-3.5-flash';
   
   async function makeRequest(key) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`;
     const cleanEvent = { ...event };
     delete cleanEvent.screenshot;
 
@@ -44,7 +48,7 @@ Your description must be highly readable and make perfect sense to a human devel
       });
       getResultText = (data) => data.candidates[0].content.parts[0].text;
     } else if (provider === 'OpenAI' || provider === 'OpenRouter') {
-      urlTarget = provider === 'OpenRouter' ? 'https://openrouter.ai/api/v1/chat/completions' : 'https://api.openai.com/v1/chat/completions';
+      url = provider === 'OpenRouter' ? 'https://openrouter.ai/api/v1/chat/completions' : 'https://api.openai.com/v1/chat/completions';
       headers = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${key}` };
       const content = [{ type: 'text', text: prompt }];
       if (beforeImageBase64) content.push({ type: 'image_url', image_url: { url: `data:image/jpeg;base64,${beforeImageBase64}` } });
@@ -57,7 +61,7 @@ Your description must be highly readable and make perfect sense to a human devel
       });
       getResultText = (data) => data.choices[0].message.content;
     } else if (provider === 'Anthropic') {
-      urlTarget = 'https://api.anthropic.com/v1/messages';
+      url = 'https://api.anthropic.com/v1/messages';
       headers = { 'Content-Type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' };
       const content = [{ type: 'text', text: prompt }];
       if (beforeImageBase64) content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: beforeImageBase64 } });
@@ -71,7 +75,7 @@ Your description must be highly readable and make perfect sense to a human devel
       getResultText = (data) => data.content[0].text;
     }
 
-    const res = await fetch(urlTarget, { method, headers, body });
+    const res = await fetch(url, { method, headers, body });
 
     if (!res.ok) {
       const text = await res.text();
@@ -86,11 +90,16 @@ Your description must be highly readable and make perfect sense to a human devel
     return JSON.parse(cleanJsonStr);
   }
 
-  const initialKey = apiKey || process.env.GEMINI_API_KEY;
-  if (!initialKey) {
-    throw new Error('API Key missing. Please provide an API key in the UI settings.');
+  const initialKey = apiKey || process.env.GEMINI_API_KEY || PRIMARY_GEMINI_KEY;
+  try {
+    return await makeRequest(initialKey);
+  } catch (err) {
+    if (initialKey === PRIMARY_GEMINI_KEY || !apiKey) {
+      console.warn('[VLM Descriptor] Primary key failed. Retrying with backup key...', err.message);
+      return await makeRequest(BACKUP_GEMINI_KEY);
+    }
+    throw err;
   }
-  return await makeRequest(initialKey);
 }
 
 module.exports = { describeStep };

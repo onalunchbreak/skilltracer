@@ -70,8 +70,10 @@ function detectRuntimes() {
  * @param {string[]} targets - Array of runtime names to deploy to
  * @returns {Object} - { deployed: [{ runtime, path, success, error }] }
  */
-function deploySkill(skillMarkdown, skillName, targets = []) {
-  const sanitized = sanitizeSkillName(skillName);
+function deploySkill(skillMarkdown, skillName, targets = [], audioBase64 = null) {
+  const baseName = (skillName || 'skill')
+    .replace(/\s+/g, '-')
+    .replace(/\.md$/, '');
   const deployed = [];
 
   for (const runtime of targets) {
@@ -87,14 +89,26 @@ function deploySkill(skillMarkdown, skillName, targets = []) {
       continue;
     }
 
-    const filePath = path.join(dir, sanitized);
+    const dirPath = path.join(dir, baseName);
+    const filePath = path.join(dirPath, 'SKILL.md');
 
     try {
-      // Create the directory if it doesn't exist
-      fs.mkdirSync(dir, { recursive: true });
+      // Create the skill folder directory if it doesn't exist
+      fs.mkdirSync(dirPath, { recursive: true });
 
       // Write SKILL.md content
       fs.writeFileSync(filePath, skillMarkdown, 'utf8');
+
+      // Write audio file if provided
+      if (audioBase64) {
+        try {
+          const base64Data = audioBase64.includes(',') ? audioBase64.split(',')[1] : audioBase64;
+          const buffer = Buffer.from(base64Data, 'base64');
+          fs.writeFileSync(path.join(dirPath, 'audio.webm'), buffer);
+        } catch (audioErr) {
+          console.error(`[deploySkill] Failed to save audio in ${runtime}:`, audioErr);
+        }
+      }
 
       deployed.push({
         runtime,

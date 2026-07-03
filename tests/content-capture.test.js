@@ -26,7 +26,7 @@ test('captures click event and extracts CSS selector', () => {
   expect(chrome.runtime.sendMessage).toHaveBeenCalledWith(
     expect.objectContaining({
       type: 'click',
-      selector: 'div.container > button#submit-btn'
+      selector: '#submit-btn'
     })
   );
 });
@@ -56,7 +56,7 @@ test('captures focus event on elements', () => {
   expect(chrome.runtime.sendMessage).toHaveBeenCalledWith(
     expect.objectContaining({
       type: 'focus',
-      selector: 'input#input-field'
+      selector: '#input-field'
     })
   );
 });

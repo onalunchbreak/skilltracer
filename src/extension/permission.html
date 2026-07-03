@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <title>Microphone Permission - SkillTracer</title>
+    <style>
+      body {
+        font-family: 'Inter', system-ui, -apple-system, sans-serif;
+        background: #09090b;
+        color: #fafafa;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        height: 100vh;
+        margin: 0;
+        text-align: center;
+      }
+      .card {
+        background: #18181b;
+        border: 1px solid #27272a;
+        padding: 2.5rem;
+        border-radius: 0.75rem;
+        max-width: 450px;
+        box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.3);
+      }
+      h1 {
+        font-size: 1.5rem;
+        margin-bottom: 1rem;
+        color: #fafafa;
+      }
+      p {
+        color: #a1a1aa;
+        font-size: 0.95rem;
+        line-height: 1.5;
+        margin-bottom: 2rem;
+      }
+      button {
+        background: #6366f1;
+        color: white;
+        border: none;
+        padding: 0.75rem 1.5rem;
+        font-size: 1rem;
+        font-weight: 600;
+        border-radius: 0.375rem;
+        cursor: pointer;
+        transition: background 0.2s;
+      }
+      button:hover {
+        background: #4f46e5;
+      }
+      .error {
+        color: #ef4444;
+        margin-top: 1rem;
+        font-size: 0.9rem;
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <div style="font-size: 3rem; margin-bottom: 1rem;">🎙️</div>
+      <h1>Microphone Access Required</h1>
+      <p>SkillTracer needs microphone access to record your voice narration while capturing your workflow.</p>
+      <button id="grant-btn">Allow Microphone Access</button>
+      <div id="error-msg" class="error"></div>
+    </div>
+    <script src="permission.js"></script>
+  </body>
+</html>
