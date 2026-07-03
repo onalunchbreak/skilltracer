@@ -1,0 +1,685 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>SkillTracer</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden; /* handled by scroll-area */
+    }
+
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: #ffffff;
+      color: #111;
+      margin: 0;
+      display: flex;
+      flex-direction: column;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* ── Top bar ── */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 1.1rem 1.25rem 0.9rem;
+      border-bottom: 1px solid #f0f0f0;
+    }
+
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .logo-icon {
+      width: 1.6rem;
+      height: 1.6rem;
+      background: linear-gradient(135deg, #6366f1, #a78bfa);
+      border-radius: 0.375rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      font-size: 0.85rem;
+      color: white;
+    }
+
+    .logo-name {
+      font-weight: 600;
+      font-size: 0.95rem;
+      color: #111;
+      letter-spacing: -0.01em;
+    }
+
+    .close-btn {
+      background: none;
+      border: none;
+      cursor: pointer;
+      color: #999;
+      font-size: 1.1rem;
+      line-height: 1;
+      padding: 0.25rem;
+      border-radius: 0.25rem;
+      transition: color 0.15s, background 0.15s;
+      width: auto;
+    }
+
+    .close-btn:hover {
+      color: #555;
+      background: #f3f3f3;
+    }
+
+    /* ── Main scroll area ── */
+    .scroll-area {
+      flex: 1;
+      overflow-y: auto;
+      padding: 1.5rem 1.25rem 1rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+    }
+
+    /* ── Headline ── */
+    .headline {
+      font-size: 1.65rem;
+      font-weight: 700;
+      line-height: 1.25;
+      letter-spacing: -0.03em;
+      color: #0a0a0a;
+    }
+
+    /* ── State views ── */
+    #state-idle, #state-recording, #state-done {
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+    }
+
+    /* ── Feature cards ── */
+    .feature-cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: 0.75rem;
+    }
+
+    .feat-card {
+      background: #f7f7f7;
+      border-radius: 1rem;
+      padding: 1rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+    }
+
+    .feat-icon {
+      width: 2rem;
+      height: 2rem;
+      background: #ebebeb;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.95rem;
+    }
+
+    .feat-title {
+      font-weight: 600;
+      font-size: 0.9rem;
+      color: #111;
+    }
+
+    .feat-desc {
+      font-size: 0.78rem;
+      color: #777;
+      line-height: 1.4;
+    }
+
+    /* ── Step flow ── */
+    .step-flow {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 0.5rem;
+      padding: 0.25rem 0;
+      width: 100%;
+      overflow: hidden;
+    }
+
+    .step-item {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.4rem;
+      flex: 1;
+      text-align: center;
+    }
+
+    .step-dot {
+      width: 2.2rem;
+      height: 2.2rem;
+      background: #ebebeb;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.85rem;
+      position: relative;
+      z-index: 1;
+    }
+
+    .step-dot.active-step {
+      background: #0a0a0a;
+      color: white;
+    }
+
+    .step-label {
+      font-size: 0.7rem;
+      color: #777;
+      line-height: 1.3;
+      max-width: 3.5rem;
+    }
+
+    .step-connector {
+      flex: 1;
+      height: 1px;
+      background: #ddd;
+      margin-top: 1.1rem;
+      min-width: 10px;
+    }
+
+    /* ── Tip cards ── */
+    .tip-cards {
+      display: flex;
+      flex-direction: column;
+      gap: 0.6rem;
+    }
+
+    .tip-card {
+      background: #f7f7f7;
+      border-radius: 0.75rem;
+      padding: 0.9rem 1rem;
+      display: flex;
+      gap: 0.75rem;
+      align-items: flex-start;
+    }
+
+    .tip-icon {
+      width: 2rem;
+      height: 2rem;
+      background: #ebebeb;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      font-size: 0.85rem;
+      margin-top: 0.05rem;
+    }
+
+    .tip-body {}
+
+    .tip-title {
+      font-weight: 600;
+      font-size: 0.83rem;
+      color: #111;
+      line-height: 1.4;
+      margin-bottom: 0.2rem;
+    }
+
+    .tip-desc {
+      font-size: 0.75rem;
+      color: #888;
+      line-height: 1.4;
+    }
+
+    /* ── Recording state ── */
+    .recording-pulse {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      padding: 0.75rem 1rem;
+      background: #fff1f1;
+      border: 1px solid #fecaca;
+      border-radius: 0.75rem;
+      font-size: 0.85rem;
+      font-weight: 500;
+      color: #dc2626;
+    }
+
+    .rec-dot {
+      width: 0.6rem;
+      height: 0.6rem;
+      background: #ef4444;
+      border-radius: 50%;
+      animation: blink 1.2s infinite alternate;
+      flex-shrink: 0;
+    }
+
+    @keyframes blink {
+      from { opacity: 0.4; }
+      to { opacity: 1; }
+    }
+
+    .stat-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.6rem;
+    }
+
+    .stat-box {
+      background: #f7f7f7;
+      border-radius: 0.75rem;
+      padding: 0.85rem 1rem;
+    }
+
+    .stat-num {
+      font-size: 1.4rem;
+      font-weight: 700;
+      color: #0a0a0a;
+      letter-spacing: -0.03em;
+      line-height: 1;
+    }
+
+    .stat-lbl {
+      font-size: 0.72rem;
+      color: #888;
+      margin-top: 0.25rem;
+    }
+
+    /* ── Done state ── */
+    .done-check {
+      width: 3rem;
+      height: 3rem;
+      background: #dcfce7;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.4rem;
+      align-self: center;
+    }
+
+    .done-message {
+      text-align: center;
+      font-size: 0.9rem;
+      color: #555;
+      line-height: 1.5;
+    }
+
+    /* ── CTA area (sticky bottom) ── */
+    .cta-area {
+      padding: 0.75rem 1.25rem 1.25rem;
+      border-top: 1px solid #f0f0f0;
+      background: #fff;
+      display: flex;
+      flex-direction: column;
+      gap: 0.6rem;
+    }
+
+    .btn-cta {
+      width: 100%;
+      padding: 0.9rem 1rem;
+      border-radius: 0.75rem;
+      border: none;
+      cursor: pointer;
+      font-family: inherit;
+      font-size: 0.9rem;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.5rem;
+      transition: all 0.18s ease;
+      letter-spacing: -0.01em;
+    }
+
+    .btn-start {
+      background: #0a0a0a;
+      color: #fff;
+    }
+
+    .btn-start:hover {
+      background: #222;
+      transform: translateY(-1px);
+    }
+
+    .btn-stop {
+      background: #ef4444;
+      color: #fff;
+    }
+
+    .btn-stop:hover {
+      background: #dc2626;
+    }
+
+    .btn-review {
+      background: #f0fdf4;
+      color: #16a34a;
+      border: 1.5px solid #bbf7d0;
+    }
+
+    .btn-review:hover {
+      background: #dcfce7;
+    }
+
+    .btn-secondary {
+      background: #f7f7f7;
+      color: #555;
+    }
+
+    .btn-secondary:hover {
+      background: #eee;
+    }
+
+    .btn-icon-record {
+      width: 0.7rem;
+      height: 0.7rem;
+      background: currentColor;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .spinner {
+      width: 0.85rem;
+      height: 0.85rem;
+      border: 2px solid rgba(255,255,255,0.3);
+      border-top-color: white;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── Apple Glass Overlay ── */
+    .glass-overlay {
+      position: absolute;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: rgba(255, 255, 255, 0.5);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      z-index: 999;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.35s ease;
+    }
+
+    .glass-overlay.active {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .glass-spinner {
+      width: 2.5rem;
+      height: 2.5rem;
+      border: 3px solid rgba(0,0,0,0.1);
+      border-top-color: #0a0a0a;
+      border-radius: 50%;
+      animation: spin 0.85s cubic-bezier(0.5, 0.1, 0.4, 0.9) infinite;
+      margin-bottom: 1rem;
+    }
+
+    .glass-text {
+      font-size: 0.95rem;
+      font-weight: 600;
+      color: #111;
+      letter-spacing: -0.01em;
+    }
+
+    .countdown-number {
+      font-size: 4.5rem;
+      font-weight: 700;
+      color: #0a0a0a;
+      line-height: 1;
+      margin-bottom: 0.5rem;
+      letter-spacing: -0.05em;
+      animation: pop 1s cubic-bezier(0.175, 0.885, 0.32, 1.275) infinite;
+    }
+    
+    /* Draft Banner */
+    .draft-banner {
+      background: rgba(255, 235, 59, 0.1);
+      border: 1px solid rgba(255, 235, 59, 0.3);
+      border-radius: 12px;
+      padding: 12px;
+      margin-bottom: 24px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .draft-icon {
+      font-size: 1.2rem;
+    }
+    .draft-body {
+      flex: 1;
+    }
+    .draft-title {
+      font-weight: 600;
+      font-size: 0.9rem;
+      color: #333;
+    }
+    .draft-desc {
+      font-size: 0.8rem;
+      color: #666;
+      margin-top: 2px;
+    }
+    .draft-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .draft-btn {
+      border: none;
+      border-radius: 6px;
+      padding: 4px 10px;
+      font-size: 0.8rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .draft-btn.primary {
+      background: #000;
+      color: #fff;
+    }
+    .draft-btn.primary:hover {
+      background: #333;
+    }
+    .draft-btn.secondary {
+      background: rgba(0,0,0,0.05);
+      color: #333;
+    }
+    .draft-btn.secondary:hover {
+      background: rgba(0,0,0,0.1);
+    }
+
+    @keyframes pop {
+      0% { transform: scale(0.8); opacity: 0; }
+      20% { transform: scale(1.1); opacity: 1; }
+      80% { transform: scale(1); opacity: 1; }
+      100% { transform: scale(0.9); opacity: 0; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Countdown Blur Overlay -->
+  <div class="glass-overlay" id="countdown-overlay">
+    <div class="countdown-number" id="countdown-number">3</div>
+    <div class="glass-text" id="countdown-text">Get ready...</div>
+  </div>
+
+  <!-- Processing Blur Overlay -->
+  <div class="glass-overlay" id="processing-overlay">
+    <div class="glass-spinner"></div>
+    <div class="glass-text">Finalizing recording...</div>
+  </div>
+
+  <!-- Top bar -->
+  <div class="topbar">
+    <div class="logo">
+      <div class="logo-icon">S</div>
+      <div class="logo-name">SkillTracer</div>
+    </div>
+    <button class="close-btn" id="close-btn" title="Close">✕</button>
+  </div>
+
+  <!-- Scrollable content area -->
+  <div class="scroll-area">
+
+    <!-- Active Draft Banner -->
+    <div id="draft-banner" class="draft-banner" style="display: none;">
+      <div class="draft-icon">🟡</div>
+      <div class="draft-body">
+        <div class="draft-title">Unsaved Draft</div>
+        <div class="draft-desc">You have a pending recording.</div>
+      </div>
+      <div class="draft-actions">
+        <button id="draft-resume-btn" class="draft-btn primary">Resume</button>
+        <button id="draft-discard-btn" class="draft-btn secondary">Discard</button>
+      </div>
+    </div>
+
+    <!-- IDLE STATE -->
+    <div id="state-idle">
+      <div class="headline">Show it once.<br>Run it anytime.</div>
+
+      <!-- Feature cards -->
+      <div class="feature-cards">
+        <div class="feat-card">
+          <div class="feat-icon">🖥</div>
+          <div class="feat-title">Your screen</div>
+          <div class="feat-desc">Everything visible in the browser, in real time</div>
+        </div>
+        <div class="feat-card">
+          <div class="feat-icon">🎙</div>
+          <div class="feat-title">Your actions</div>
+          <div class="feat-desc">Every click, type, and navigation captured precisely</div>
+        </div>
+      </div>
+
+      <!-- Step flow -->
+      <div class="step-flow">
+        <div class="step-item">
+          <div class="step-dot active-step">⏺</div>
+          <div class="step-label">Record your task</div>
+        </div>
+        <div class="step-connector"></div>
+        <div class="step-item">
+          <div class="step-dot">👁</div>
+          <div class="step-label">SkillTracer captures it</div>
+        </div>
+        <div class="step-connector"></div>
+        <div class="step-item">
+          <div class="step-dot">☑</div>
+          <div class="step-label">Skill generated</div>
+        </div>
+        <div class="step-connector"></div>
+        <div class="step-item">
+          <div class="step-dot">▶</div>
+          <div class="step-label">Run with AI agent</div>
+        </div>
+      </div>
+
+      <!-- Privacy tips -->
+      <div class="tip-cards">
+        <div class="tip-card">
+          <div class="tip-icon">🛡</div>
+          <div class="tip-body">
+            <div class="tip-title">Recording only starts and stops when you decide.</div>
+            <div class="tip-desc">Nothing is captured outside an active session.</div>
+          </div>
+        </div>
+        <div class="tip-card">
+          <div class="tip-icon">🌐</div>
+          <div class="tip-body">
+            <div class="tip-title">Works seamlessly across all tabs.</div>
+            <div class="tip-desc">Feel free to switch tabs, windows, and apps during your workflow.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- RECORDING STATE -->
+    <div id="state-recording" style="display:none;">
+      <div class="headline">Recording…</div>
+
+      <div class="recording-pulse">
+        <span class="rec-dot"></span>
+        <span>Live capture active — perform your task naturally</span>
+      </div>
+
+      <div class="stat-grid">
+        <div class="stat-box">
+          <div class="stat-num" id="event-count">0</div>
+          <div class="stat-lbl">Events captured</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-num" id="duration">00:00</div>
+          <div class="stat-lbl">Duration</div>
+        </div>
+      </div>
+
+      <div class="tip-cards">
+        <div class="tip-card">
+          <div class="tip-icon">💡</div>
+          <div class="tip-body">
+            <div class="tip-title">Perform the task exactly as normal.</div>
+            <div class="tip-desc">SkillTracer records every interaction automatically.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- DONE STATE -->
+    <div id="state-done" style="display:none;">
+      <div class="done-check">✓</div>
+      <div class="headline" style="text-align:center;">Session captured!</div>
+      <div class="done-message">
+        Review your recording, approve the segments,<br>and export a ready-to-run SKILL.md.
+      </div>
+      <div class="stat-grid">
+        <div class="stat-box">
+          <div class="stat-num" id="done-event-count">0</div>
+          <div class="stat-lbl">Events captured</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-num" id="done-duration">—</div>
+          <div class="stat-lbl">Duration</div>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /scroll-area -->
+
+  <!-- Sticky CTA -->
+  <div class="cta-area">
+    <button class="btn-cta btn-start" id="record-btn">
+      <span class="btn-icon-record"></span>
+      Start recording
+    </button>
+    <button class="btn-cta btn-review" id="review-btn" style="display:none;">
+      👁 Review &amp; Export skill
+    </button>
+    <button class="btn-cta btn-secondary" id="discard-btn" style="display:none;">
+      Discard recording
+    </button>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>
